@@ -3,6 +3,12 @@
 Tutte le modifiche rilevanti a questo progetto sono documentate qui. Il formato
 segue [Keep a Changelog](https://keepachangelog.com/it/1.0.0/).
 
+## [Non rilasciato]
+
+### Corrette
+- **Dimensioni dei pacchetti** — il calcolo delle dimensioni delle cartelle ignorava il contenuto dei pacchetti (`.app`, `.xcarchive`, `.photoslibrary`…), che risultavano di 0 byte: cache, Cestino, Archivi Xcode e file residui apparivano più piccoli del reale.
+- **Svuota Cestino** — selezionando la voce "Cestino" in Pulizia Automatica o Cache e File Temporanei, `~/.Trash` veniva "spostato nel Cestino" (senza svuotarlo) ma contato comunque come spazio liberato. Ora il Cestino viene davvero svuotato (eliminazione permanente, con avviso nella conferma) e lo spazio liberato conta solo i byte effettivamente eliminati.
+
 ## [1.6.0] - 2026-10-15
 
 ### Aggiunte

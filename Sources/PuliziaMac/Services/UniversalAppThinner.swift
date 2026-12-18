@@ -91,7 +91,7 @@ enum UniversalAppThinner {
         }
 
         return await Task.detached(priority: .userInitiated) {
-            let sizeBefore = (try? FileSizeScanner.size(ofDirectory: app.bundleURL, skipPackageDescendants: false)) ?? app.sizeBytes
+            let sizeBefore = (try? FileSizeScanner.size(ofDirectory: app.bundleURL)) ?? app.sizeBytes
             let binaries = fatBinaries(in: app.bundleURL)
 
             let outcome: Outcome
@@ -117,7 +117,7 @@ enum UniversalAppThinner {
                 return ThinResult(appName: app.name, sizeBefore: sizeBefore, sizeAfter: sizeBefore, success: false, errorMessage: outcome.errorMessage, requiresAppManagementPermission: outcome.requiresAppManagementPermission)
             }
 
-            let sizeAfter = (try? FileSizeScanner.size(ofDirectory: app.bundleURL, skipPackageDescendants: false)) ?? sizeBefore
+            let sizeAfter = (try? FileSizeScanner.size(ofDirectory: app.bundleURL)) ?? sizeBefore
             return ThinResult(appName: app.name, sizeBefore: sizeBefore, sizeAfter: sizeAfter, success: true, errorMessage: nil)
         }.value
     }

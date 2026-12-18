@@ -13,19 +13,25 @@ enum FileSizeScanner {
         return Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
     }
 
+    /// Dimensione di un percorso qualunque: file, cartella o pacchetto.
+    static func size(of url: URL) throws -> Int64 {
+        let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        return isDirectory ? try size(ofDirectory: url) : try size(ofFile: url)
+    }
+
     /// Dimensione totale ricorsiva di una cartella. Ignora i file che non è possibile leggere
     /// (permessi negati) senza far fallire l'intera scansione, ma segnala se la cartella radice
     /// stessa non è accessibile.
-    static func size(ofDirectory url: URL, skipPackageDescendants: Bool = true) throws -> Int64 {
+    ///
+    /// I pacchetti (`.app`, `.xcarchive`, `.photoslibrary`…) sono cartelle a tutti gli effetti
+    /// e il loro contenuto occupa spazio reale: viene sempre conteggiato. Non si usa
+    /// `.skipsPackageDescendants`, che li farebbe risultare di 0 byte.
+    static func size(ofDirectory url: URL) throws -> Int64 {
         let fm = FileManager.default
-        var options: FileManager.DirectoryEnumerationOptions = []
-        if skipPackageDescendants {
-            options.insert(.skipsPackageDescendants)
-        }
         guard let enumerator = fm.enumerator(
             at: url,
             includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isDirectoryKey],
-            options: options,
+            options: [],
             errorHandler: nil
         ) else {
             throw PermissionDenied(path: url)

@@ -39,6 +39,11 @@ struct SmartCleanView: View {
     }
 
     private var confirmTitle: String {
+        if includesTrash {
+            return settings.language == .italian
+                ? "Pulire \(selection.count) elementi (\(selectedSize.formattedFileSize)) ed ELIMINARE DEFINITIVAMENTE il contenuto del Cestino?"
+                : "Clean \(selection.count) items (\(selectedSize.formattedFileSize)) and PERMANENTLY DELETE the Trash contents?"
+        }
         let filesPart = settings.language == .italian
             ? "\(selection.count) elementi (\(selectedSize.formattedFileSize))"
             : "\(selection.count) items (\(selectedSize.formattedFileSize))"
@@ -48,6 +53,11 @@ struct SmartCleanView: View {
                 : "Clean \(filesPart) and flush the DNS cache?"
         }
         return settings.language == .italian ? "Pulire \(filesPart)?" : "Clean \(filesPart)?"
+    }
+
+    private var includesTrash: Bool {
+        guard let scanResult else { return false }
+        return scanResult.items.contains { $0.category == .trash && selection.contains($0.id) }
     }
 
     private var failuresText: String {
@@ -235,11 +245,9 @@ struct SmartCleanView: View {
         isCleaning = true
         Task {
             if !itemsToClean.isEmpty {
-                let failures = TrashService.moveToTrash(itemsToClean.map(\.path))
-                lastFailures = failures
-                let failedPaths = Set(failures.map(\.path))
-                let freed = itemsToClean.filter { !failedPaths.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes }
-                stats.recordFreed(freed)
+                let outcome = TrashService.clean(itemsToClean)
+                lastFailures = outcome.failures
+                stats.recordFreed(outcome.freedBytes)
             }
 
             if flushDNS {
