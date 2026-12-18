@@ -26,8 +26,18 @@ struct CacheCleanerView: View {
         return scanResult.items.filter { selection.contains($0.id) }.reduce(0) { $0 + $1.sizeBytes }
     }
 
+    private var includesTrash: Bool {
+        guard let scanResult else { return false }
+        return scanResult.items.contains { $0.category == .trash && selection.contains($0.id) }
+    }
+
     private var confirmTrashTitle: String {
-        settings.language == .italian
+        if includesTrash {
+            return settings.language == .italian
+                ? "Spostare gli elementi nel Cestino ed ELIMINARE DEFINITIVAMENTE il contenuto del Cestino (\(selection.count) voci, \(selectedSize.formattedFileSize))?"
+                : "Move items to the Trash and PERMANENTLY DELETE the current Trash contents (\(selection.count) entries, \(selectedSize.formattedFileSize))?"
+        }
+        return settings.language == .italian
             ? "Spostare \(selection.count) elementi (\(selectedSize.formattedFileSize)) nel Cestino?"
             : "Move \(selection.count) items (\(selectedSize.formattedFileSize)) to the Trash?"
     }
@@ -185,11 +195,9 @@ struct CacheCleanerView: View {
         let itemsToClean = scanResult.items.filter { selection.contains($0.id) }
         isCleaning = true
         Task {
-            let failures = TrashService.moveToTrash(itemsToClean.map(\.path))
-            lastFailures = failures
-            let failedPaths = Set(failures.map(\.path))
-            let freed = itemsToClean.filter { !failedPaths.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes }
-            stats.recordFreed(freed)
+            let outcome = TrashService.clean(itemsToClean)
+            lastFailures = outcome.failures
+            stats.recordFreed(outcome.freedBytes)
             isCleaning = false
             await runScan()
         }

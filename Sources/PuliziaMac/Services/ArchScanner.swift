@@ -61,7 +61,7 @@ enum ArchScanner {
         let architectures = architectures(ofExecutable: executableURL)
         guard !architectures.isEmpty else { return nil }
 
-        let size = (try? FileSizeScanner.size(ofDirectory: appBundle, skipPackageDescendants: false)) ?? 0
+        let size = (try? FileSizeScanner.size(ofDirectory: appBundle)) ?? 0
 
         return AppBundleInfo(
             bundleURL: appBundle,

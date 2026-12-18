@@ -20,7 +20,7 @@ enum DiskExplorerService {
                     guard fm.fileExists(atPath: item.path, isDirectory: &isDir) else { return nil }
                     let size: Int64
                     if isDir.boolValue {
-                        size = (try? FileSizeScanner.size(ofDirectory: item, skipPackageDescendants: false)) ?? 0
+                        size = (try? FileSizeScanner.size(ofDirectory: item)) ?? 0
                     } else {
                         size = (try? FileSizeScanner.size(ofFile: item)) ?? 0
                     }
