@@ -35,8 +35,11 @@ enum UpdateManager {
         let casks: [Entry]
     }
 
+    /// Limite per i soli controlli: `brew` può aggiornare prima il proprio indice dalla rete.
+    private static let checkTimeout: TimeInterval = 300
+
     static func homebrewOutdated(brewPath: String) async -> [UpdateItem] {
-        guard let output = await run(brewPath, ["outdated", "--json=v2"]) else { return [] }
+        guard let output = await ProcessRunner.successfulOutput(brewPath, ["outdated", "--json=v2"], timeout: checkTimeout) else { return [] }
         guard let data = output.data(using: .utf8),
               let parsed = try? JSONDecoder().decode(BrewOutdatedV2.self, from: data) else { return [] }
 
@@ -53,11 +56,11 @@ enum UpdateManager {
     }
 
     static func upgradeHomebrewPackage(brewPath: String, name: String) async -> Bool {
-        await run(brewPath, ["upgrade", name]) != nil
+        await ProcessRunner.successfulOutput(brewPath, ["upgrade", name], timeout: nil, cancellable: false) != nil
     }
 
     static func installHomebrewPackage(brewPath: String, name: String) async -> Bool {
-        await run(brewPath, ["install", name]) != nil
+        await ProcessRunner.successfulOutput(brewPath, ["install", name], timeout: nil, cancellable: false) != nil
     }
 
     // MARK: - Mac App Store (mas-cli)
@@ -86,37 +89,11 @@ enum UpdateManager {
     }
 
     static func masOutdated(masPath: String) async -> [UpdateItem] {
-        guard let output = await run(masPath, ["outdated"]) else { return [] }
+        guard let output = await ProcessRunner.successfulOutput(masPath, ["outdated"], timeout: checkTimeout) else { return [] }
         return parseMasOutdated(output)
     }
 
     static func upgradeMasApp(masPath: String, id: String) async -> Bool {
-        await run(masPath, ["upgrade", id]) != nil
-    }
-
-    // MARK: - Process helper
-
-    private static func run(_ launchPath: String, _ arguments: [String]) async -> String? {
-        await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: launchPath)
-            process.arguments = arguments
-
-            let outPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = Pipe()
-
-            process.terminationHandler = { proc in
-                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let output = String(data: data, encoding: .utf8)
-                continuation.resume(returning: proc.terminationStatus == 0 ? (output ?? "") : nil)
-            }
-
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(returning: nil)
-            }
-        }
+        await ProcessRunner.successfulOutput(masPath, ["upgrade", id], timeout: nil, cancellable: false) != nil
     }
 }

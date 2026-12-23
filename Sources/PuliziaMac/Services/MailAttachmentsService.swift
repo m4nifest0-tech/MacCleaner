@@ -32,27 +32,20 @@ enum MailAttachmentsService {
             ? rawEntries
             : rawEntries.filter { !ExclusionMatcher.isExcluded($0, excludedFolders: excludedFolders) }
 
-        var items: [CleanableItem] = []
-        await withTaskGroup(of: CleanableItem?.self) { group in
-            for entry in entries {
-                group.addTask {
-                    var isDir: ObjCBool = false
-                    guard fm.fileExists(atPath: entry.path, isDirectory: &isDir) else { return nil }
-                    let size: Int64
-                    if isDir.boolValue {
-                        size = (try? FileSizeScanner.size(ofDirectory: entry)) ?? 0
-                    } else {
-                        size = (try? FileSizeScanner.size(ofFile: entry)) ?? 0
-                    }
-                    guard size > 0 else { return nil }
-                    return CleanableItem(path: entry, category: .mailAttachments, sizeBytes: size, isDirectory: isDir.boolValue)
-                }
+        let sized = (try? await BoundedConcurrency.map(entries) { entry -> CleanableItem? in
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: entry.path, isDirectory: &isDir) else { return nil }
+            let size: Int64
+            if isDir.boolValue {
+                size = (try? FileSizeScanner.size(ofDirectory: entry)) ?? 0
+            } else {
+                size = (try? FileSizeScanner.size(ofFile: entry)) ?? 0
             }
-            for await item in group {
-                if let item { items.append(item) }
-            }
-        }
+            guard size > 0 else { return nil }
+            return CleanableItem(path: entry, category: .mailAttachments, sizeBytes: size, isDirectory: isDir.boolValue)
+        }) ?? []
 
+        var items = sized.compactMap { $0 }
         items.sort { $0.sizeBytes > $1.sizeBytes }
         return ScanResult(items: items, permissionDenied: false)
     }

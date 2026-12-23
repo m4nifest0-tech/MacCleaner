@@ -23,12 +23,12 @@ enum UniversalAppThinner {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: 4), data.count == 4 else { return false }
-        let magic = data.withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
+        let magic = data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.bigEndian
         return fatMagics.contains(magic)
     }
 
     /// Trova tutti i binari universali (arm64 + x86_64) all'interno del bundle.
-    static func fatBinaries(in bundleURL: URL) -> [URL] {
+    static func fatBinaries(in bundleURL: URL) async -> [URL] {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
             at: bundleURL,
@@ -40,7 +40,7 @@ enum UniversalAppThinner {
         while let url = enumerator.nextObject() as? URL {
             guard let isRegular = try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile,
                   isRegular, hasMachOFatMagic(url) else { continue }
-            let archs = ArchScanner.architectures(ofExecutable: url)
+            let archs = await ArchScanner.architectures(ofExecutable: url)
             if archs.contains("arm64") && archs.contains("x86_64") {
                 found.append(url)
             }
@@ -53,10 +53,10 @@ enum UniversalAppThinner {
     static func estimateIntelSavings(for bundleURL: URL) async -> Int64 {
         await Task.detached(priority: .userInitiated) {
             var totalSavings: Int64 = 0
-            for binary in fatBinaries(in: bundleURL) {
+            for binary in await fatBinaries(in: bundleURL) {
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: tmp) }
-                guard runLipo(["-thin", "arm64", "-output", tmp.path, binary.path]) else { continue }
+                guard await runLipo(["-thin", "arm64", "-output", tmp.path, binary.path]) else { continue }
                 let before = (try? FileSizeScanner.size(ofFile: binary)) ?? 0
                 let after = (try? FileSizeScanner.size(ofFile: tmp)) ?? 0
                 totalSavings += max(before - after, 0)
@@ -68,10 +68,10 @@ enum UniversalAppThinner {
     /// Vero se scrivere direttamente nel bundle richiede i permessi di amministratore:
     /// capita con le app installate da un installer .pkg che gira come root (es. molte
     /// app Adobe, o pacchetti distribuiti così anziché come semplice drag&drop).
-    static func needsElevation(for app: AppBundleInfo) -> Bool {
+    static func needsElevation(for app: AppBundleInfo) async -> Bool {
         let fm = FileManager.default
         if !fm.isWritableFile(atPath: app.bundleURL.path) { return true }
-        for binary in fatBinaries(in: app.bundleURL) {
+        for binary in await fatBinaries(in: app.bundleURL) {
             if !fm.isWritableFile(atPath: binary.deletingLastPathComponent().path) {
                 return true
             }
@@ -92,13 +92,13 @@ enum UniversalAppThinner {
 
         return await Task.detached(priority: .userInitiated) {
             let sizeBefore = (try? FileSizeScanner.size(ofDirectory: app.bundleURL)) ?? app.sizeBytes
-            let binaries = fatBinaries(in: app.bundleURL)
+            let binaries = await fatBinaries(in: app.bundleURL)
 
             let outcome: Outcome
-            if needsElevation(for: app) {
-                outcome = removeIntelSliceElevated(binaries: binaries, bundleURL: app.bundleURL)
+            if await needsElevation(for: app) {
+                outcome = await removeIntelSliceElevated(binaries: binaries, bundleURL: app.bundleURL)
             } else {
-                let attempt = removeIntelSliceUnprivileged(binaries: binaries, bundleURL: app.bundleURL)
+                let attempt = await removeIntelSliceUnprivileged(binaries: binaries, bundleURL: app.bundleURL)
                 switch attempt {
                 case .success:
                     outcome = Outcome(success: true, errorMessage: nil)
@@ -107,7 +107,7 @@ enum UniversalAppThinner {
                     // (tipicamente il permesso "Gestione app" in Privacy e Sicurezza non è ancora
                     // concesso a PuliziaMac). Nessun file è stato toccato: si può ritentare con
                     // privilegi di amministratore in sicurezza.
-                    outcome = removeIntelSliceElevated(binaries: binaries, bundleURL: app.bundleURL)
+                    outcome = await removeIntelSliceElevated(binaries: binaries, bundleURL: app.bundleURL)
                 case .failure(let message):
                     outcome = Outcome(success: false, errorMessage: message)
                 }
@@ -130,10 +130,10 @@ enum UniversalAppThinner {
         case failure(String)
     }
 
-    private static func removeIntelSliceUnprivileged(binaries: [URL], bundleURL: URL) -> UnprivilegedAttempt {
+    private static func removeIntelSliceUnprivileged(binaries: [URL], bundleURL: URL) async -> UnprivilegedAttempt {
         for (index, binary) in binaries.enumerated() {
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            guard runLipo(["-thin", "arm64", "-output", tmp.path, binary.path]) else {
+            guard await runLipo(["-thin", "arm64", "-output", tmp.path, binary.path]) else {
                 try? FileManager.default.removeItem(at: tmp)
                 let message = AppLanguage.current == .italian
                     ? "Impossibile estrarre arm64 da \(binary.lastPathComponent)."
@@ -158,7 +158,7 @@ enum UniversalAppThinner {
             }
         }
 
-        guard resign(bundleURL) else {
+        guard await resign(bundleURL) else {
             return .failure(t("svc.thin_failed_resign"))
         }
         return .success
@@ -180,9 +180,9 @@ enum UniversalAppThinner {
     /// processi con privilegi di amministratore, root incluso, perché non è un controllo
     /// POSIX ma una policy TCC legata al processo chiamante), neanche l'elevazione basta:
     /// va concesso esplicitamente in Impostazioni di Sistema.
-    private static func removeIntelSliceElevated(binaries: [URL], bundleURL: URL) -> Outcome {
+    private static func removeIntelSliceElevated(binaries: [URL], bundleURL: URL) async -> Outcome {
         guard !binaries.isEmpty else {
-            return resign(bundleURL) ? Outcome(success: true, errorMessage: nil) : Outcome(success: false, errorMessage: t("svc.resign_failed"))
+            return await resign(bundleURL) ? Outcome(success: true, errorMessage: nil) : Outcome(success: false, errorMessage: t("svc.resign_failed"))
         }
 
         var scriptLines = ["set -e"]
@@ -208,7 +208,7 @@ enum UniversalAppThinner {
         let shellCommand = "/bin/bash " + shellQuoted(scriptFile.path)
         let appleScriptSource = "do shell script \(appleScriptQuoted(shellCommand)) with administrator privileges"
 
-        let (exitCode, stderr) = runProcessCapturingError("/usr/bin/osascript", ["-e", appleScriptSource])
+        let (exitCode, stderr) = await ElevatedShell.runAppleScript(appleScriptSource)
         if exitCode == 0 {
             return Outcome(success: true, errorMessage: nil)
         }
@@ -247,32 +247,15 @@ enum UniversalAppThinner {
     /// Non preserviamo il flag "hardened runtime": una volta ri-firmata ad-hoc (senza il
     /// Team ID originale), tenerlo attivo fa fallire la validazione delle librerie interne
     /// a dyld ("different Team IDs") e l'app non si avvia più.
-    private static func resign(_ bundleURL: URL) -> Bool {
-        runProcess("/usr/bin/codesign", ["--force", "--deep", "--preserve-metadata=entitlements,identifier", "--sign", "-", bundleURL.path])
+    private static func resign(_ bundleURL: URL) async -> Bool {
+        await runProcess("/usr/bin/codesign", ["--force", "--deep", "--preserve-metadata=entitlements,identifier", "--sign", "-", bundleURL.path])
     }
 
-    private static func runLipo(_ arguments: [String]) -> Bool {
-        runProcess("/usr/bin/lipo", arguments)
+    private static func runLipo(_ arguments: [String]) async -> Bool {
+        await runProcess("/usr/bin/lipo", arguments)
     }
 
-    private static func runProcess(_ launchPath: String, _ arguments: [String]) -> Bool {
-        runProcessCapturingError(launchPath, arguments).0 == 0
-    }
-
-    private static func runProcessCapturingError(_ launchPath: String, _ arguments: [String]) -> (Int32, String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: launchPath)
-        process.arguments = arguments
-        process.standardOutput = Pipe()
-        let errPipe = Pipe()
-        process.standardError = errPipe
-        do {
-            try process.run()
-        } catch {
-            return (-1, error.localizedDescription)
-        }
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: errData, encoding: .utf8) ?? "")
+    private static func runProcess(_ launchPath: String, _ arguments: [String]) async -> Bool {
+        await ProcessRunner.successfulOutput(launchPath, arguments, timeout: nil, cancellable: false) != nil
     }
 }

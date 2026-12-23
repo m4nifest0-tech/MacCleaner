@@ -1,20 +1,23 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 struct DuplicateFinderView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var stats: StatsStore
     @EnvironmentObject private var exclusions: ExclusionStore
     @State private var selectedFolders: [URL] = [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")]
     @State private var groups: [DuplicateGroup] = []
+    @State private var scanTask: Task<Void, Never>?
     @State private var isScanning = false
     @State private var hasScanned = false
+    @State private var wasStopped = false
     @State private var selection: Set<URL> = []
     @State private var showCleanConfirmation = false
     @State private var lastFailures: [TrashService.Failure] = []
 
     private var selectedSize: Int64 {
-        groups.flatMap(\.files).filter { selection.contains($0.id) }.reduce(0) { $0 + $1.sizeBytes }
+        groups.reduce(0) { $0 + $1.freedBytes(removing: selection) }
     }
 
     private var confirmTrashTitle: String {
@@ -52,6 +55,7 @@ struct DuplicateFinderView: View {
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle(settings.t(AppSection.duplicateFinder.titleKey))
+        .onDisappear { scanTask?.cancel() }
         .confirmationDialog(
             confirmTrashTitle,
             isPresented: $showCleanConfirmation,
@@ -85,7 +89,7 @@ struct DuplicateFinderView: View {
     private var header: some View {
         HStack {
             Button {
-                Task { await runScan() }
+                startScan()
             } label: {
                 Label(settings.t("dup.search_button"), systemImage: "doc.on.doc")
             }
@@ -93,6 +97,7 @@ struct DuplicateFinderView: View {
 
             if isScanning {
                 ProgressView().controlSize(.small)
+                Button(settings.t("common.stop")) { stopScan() }
             }
 
             Spacer()
@@ -120,6 +125,8 @@ struct DuplicateFinderView: View {
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if wasStopped {
+            ContentUnavailableView(settings.t("common.scan_stopped"), systemImage: "stop.circle")
         } else if !hasScanned {
             ContentUnavailableView(settings.t("dup.choose_folder"), systemImage: "doc.on.doc")
         } else if groups.isEmpty {
@@ -129,7 +136,7 @@ struct DuplicateFinderView: View {
                 ForEach(groups) { group in
                     Section {
                         ForEach(group.files) { file in
-                            fileRow(file)
+                            fileRow(file, in: group)
                         }
                     } header: {
                         HStack {
@@ -151,7 +158,7 @@ struct DuplicateFinderView: View {
         settings.language == .italian ? "recuperabile: \(bytes.formattedFileSize)" : "reclaimable: \(bytes.formattedFileSize)"
     }
 
-    private func fileRow(_ file: DuplicateFile) -> some View {
+    private func fileRow(_ file: DuplicateFile, in group: DuplicateGroup) -> some View {
         HStack {
             Button {
                 toggle(file)
@@ -163,6 +170,12 @@ struct DuplicateFinderView: View {
             Text(file.path.path)
                 .lineLimit(1)
                 .truncationMode(.middle)
+
+            if file.hasOtherHardlinks {
+                sharedStorageBadge("dup.hardlink")
+            } else if group.hasClone(of: file) {
+                sharedStorageBadge("dup.clone")
+            }
 
             Spacer()
             SizeBadge(bytes: file.sizeBytes)
@@ -178,6 +191,16 @@ struct DuplicateFinderView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { toggle(file) }
+    }
+
+    private func sharedStorageBadge(_ key: String) -> some View {
+        Text(settings.t(key))
+            .font(.caption)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: Capsule())
+            .foregroundStyle(.secondary)
+            .help(settings.t("\(key)_tooltip"))
     }
 
     private func toggle(_ file: DuplicateFile) {
@@ -198,23 +221,39 @@ struct DuplicateFinderView: View {
         }
     }
 
-    private func runScan() async {
+    private func startScan() {
+        scanTask?.cancel()
         isScanning = true
+        wasStopped = false
         selection.removeAll()
         lastFailures = []
-        groups = await DuplicateFinder.find(in: selectedFolders, excludedFolders: exclusions.excludedFolders)
-        hasScanned = true
+        scanTask = Task {
+            // Un errore indica solo l'annullamento: lo stato è già stato aggiornato da chi
+            // ha interrotto la ricerca.
+            guard let found = try? await DuplicateFinder.find(in: selectedFolders, excludedFolders: exclusions.excludedFolders),
+                  !Task.isCancelled else { return }
+            groups = found
+            hasScanned = true
+            isScanning = false
+        }
+    }
+
+    private func stopScan() {
+        scanTask?.cancel()
+        groups = []
+        wasStopped = true
         isScanning = false
     }
 
     private func cleanSelected() {
-        let selectedFiles = groups.flatMap(\.files).filter { selection.contains($0.id) }
+        let selected = selection
         Task {
-            lastFailures = TrashService.moveToTrash(selectedFiles.map(\.path))
-            let failedPaths = Set(lastFailures.map(\.path))
-            let freed = selectedFiles.filter { !failedPaths.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes }
-            stats.recordFreed(freed)
-            await runScan()
+            let failures = TrashService.moveToTrash(groups.flatMap(\.files).map(\.path).filter { selected.contains($0) })
+            let removed = selected.subtracting(failures.map(\.path))
+            stats.recordFreed(groups.reduce(0) { $0 + $1.freedBytes(removing: removed) })
+            startScan()
+            // Dopo l'avvio della scansione, che azzera gli errori precedenti.
+            lastFailures = failures
         }
     }
 }

@@ -44,6 +44,8 @@ enum Localization {
         "common.preview": Entry(it: "Anteprima", en: "Preview"),
         "common.delete": Entry(it: "Elimina", en: "Delete"),
         "common.move_to_trash": Entry(it: "Sposta nel Cestino", en: "Move to Trash"),
+        "common.stop": Entry(it: "Interrompi", en: "Stop"),
+        "common.scan_stopped": Entry(it: "Analisi interrotta", en: "Scan stopped"),
         "common.open_system_settings": Entry(it: "Apri Impostazioni di Sistema", en: "Open System Settings"),
 
         // MARK: Categorie cache
@@ -98,6 +100,16 @@ enum Localization {
         "dup.search_button": Entry(it: "Cerca duplicati", en: "Find duplicates"),
         "dup.analyzing": Entry(it: "Analisi dei file in corso…", en: "Analyzing files…"),
         "dup.choose_folder": Entry(it: "Scegli una cartella e avvia la ricerca", en: "Choose a folder and start the search"),
+        "dup.hardlink": Entry(it: "Hardlink", en: "Hard link"),
+        "dup.hardlink_tooltip": Entry(
+            it: "Altri percorsi puntano a questo stesso file: eliminarlo da qui non libera spazio.",
+            en: "Other paths point to this same file: deleting it here frees no space."
+        ),
+        "dup.clone": Entry(it: "Clone APFS", en: "APFS clone"),
+        "dup.clone_tooltip": Entry(
+            it: "Condivide lo spazio su disco con un'altra copia di questo gruppo: lo spazio si libera solo eliminando tutti i cloni.",
+            en: "Shares its disk space with another copy in this group: space is freed only by deleting every clone."
+        ),
         "dup.no_duplicates": Entry(it: "Nessun duplicato trovato", en: "No duplicates found"),
 
         // MARK: Uninstaller

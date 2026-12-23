@@ -22,6 +22,7 @@ private enum ExplorerViewMode: CaseIterable, Identifiable {
     }
 }
 
+@MainActor
 struct DiskExplorerView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var stats: StatsStore
@@ -29,7 +30,9 @@ struct DiskExplorerView: View {
 
     @State private var currentDirectory = FileManager.default.homeDirectoryForCurrentUser
     @State private var entries: [DiskExplorerEntry] = []
+    @State private var loadTask: Task<Void, Never>?
     @State private var isLoading = false
+    @State private var wasStopped = false
     @State private var selection: Set<URL> = []
     @State private var showCleanConfirmation = false
     @State private var lastFailures: [TrashService.Failure] = []
@@ -75,9 +78,8 @@ struct DiskExplorerView: View {
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle(settings.t(AppSection.diskExplorer.titleKey))
-        .task(id: currentDirectory) {
-            await load()
-        }
+        .onChange(of: currentDirectory, initial: true) { startLoading() }
+        .onDisappear { loadTask?.cancel() }
         .confirmationDialog(
             confirmTrashTitle,
             isPresented: $showCleanConfirmation,
@@ -150,6 +152,7 @@ struct DiskExplorerView: View {
 
             if isLoading {
                 ProgressView().controlSize(.small)
+                Button(settings.t("common.stop")) { stopLoading() }
             }
 
             Spacer()
@@ -176,6 +179,8 @@ struct DiskExplorerView: View {
                 ProgressView(settings.t("diskexplorer.loading"))
                 Spacer()
             }
+        } else if wasStopped {
+            ContentUnavailableView(settings.t("common.scan_stopped"), systemImage: "stop.circle")
         } else if entries.isEmpty {
             ContentUnavailableView(settings.t("diskexplorer.empty"), systemImage: "folder")
         } else if viewMode == .graphic {
@@ -267,9 +272,25 @@ struct DiskExplorerView: View {
         currentDirectory = url
     }
 
-    private func load() async {
+    private func startLoading() {
+        // Annullare la scansione precedente evita anche che le voci di una cartella già
+        // lasciata compaiano al posto di quelle della cartella attuale.
+        loadTask?.cancel()
         isLoading = true
-        entries = await DiskExplorerService.listEntries(in: currentDirectory)
+        wasStopped = false
+        let directory = currentDirectory
+        loadTask = Task {
+            guard let loaded = try? await DiskExplorerService.listEntries(in: directory),
+                  !Task.isCancelled else { return }
+            entries = loaded
+            isLoading = false
+        }
+    }
+
+    private func stopLoading() {
+        loadTask?.cancel()
+        entries = []
+        wasStopped = true
         isLoading = false
     }
 
@@ -281,7 +302,7 @@ struct DiskExplorerView: View {
             let freed = selectedEntries.filter { !failedPaths.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes }
             stats.recordFreed(freed)
             selection.removeAll()
-            await load()
+            startLoading()
         }
     }
 }

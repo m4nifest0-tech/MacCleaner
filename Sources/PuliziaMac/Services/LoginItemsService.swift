@@ -52,27 +52,27 @@ enum LoginItemsService {
     /// Le voci di sistema (proprietà di root) richiedono i privilegi di amministratore.
     static func disable(_ item: LoginItem) async -> (success: Bool, errorMessage: String?) {
         await Task.detached(priority: .userInitiated) {
-            unload(item)
+            await unload(item)
 
             if item.scope == .user {
                 let failures = TrashService.moveToTrash([item.plistPath])
                 if failures.isEmpty { return (true, nil) }
                 if failures.contains(where: { UniversalAppThinner.isPermissionError($0.underlyingError) }) {
-                    return disableElevated(item)
+                    return await disableElevated(item)
                 }
                 return (false, failures.first?.underlyingError.localizedDescription)
             } else {
-                return disableElevated(item)
+                return await disableElevated(item)
             }
         }.value
     }
 
-    private static func unload(_ item: LoginItem) {
+    private static func unload(_ item: LoginItem) async {
         let uid = getuid()
-        _ = runProcess("/bin/launchctl", ["bootout", "gui/\(uid)/\(item.label)"])
+        _ = await ProcessRunner.successfulOutput("/bin/launchctl", ["bootout", "gui/\(uid)/\(item.label)"], timeout: 30, cancellable: false)
     }
 
-    private static func disableElevated(_ item: LoginItem) -> (success: Bool, errorMessage: String?) {
+    private static func disableElevated(_ item: LoginItem) async -> (success: Bool, errorMessage: String?) {
         let trashDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
         let destination = trashDir.appendingPathComponent(item.plistPath.lastPathComponent)
 
@@ -80,28 +80,7 @@ enum LoginItemsService {
             "mkdir -p \(ElevatedShell.shellQuoted(trashDir.path))",
             "mv -f \(ElevatedShell.shellQuoted(item.plistPath.path)) \(ElevatedShell.shellQuoted(destination.path))"
         ]
-        let result = ElevatedShell.run(scriptLines)
+        let result = await ElevatedShell.run(scriptLines)
         return (result.success, result.errorMessage)
-    }
-
-    private static func runProcess(_ launchPath: String, _ arguments: [String]) -> Bool {
-        runProcessCapturingError(launchPath, arguments).0 == 0
-    }
-
-    private static func runProcessCapturingError(_ launchPath: String, _ arguments: [String]) -> (Int32, String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: launchPath)
-        process.arguments = arguments
-        process.standardOutput = Pipe()
-        let errPipe = Pipe()
-        process.standardError = errPipe
-        do {
-            try process.run()
-        } catch {
-            return (-1, error.localizedDescription)
-        }
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: errData, encoding: .utf8) ?? "")
     }
 }

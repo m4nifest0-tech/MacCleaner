@@ -8,7 +8,7 @@ import Foundation
 enum MemoryService {
     static func purgeInactiveMemory() async -> (success: Bool, errorMessage: String?) {
         await Task.detached(priority: .userInitiated) {
-            let result = ElevatedShell.run(["/usr/sbin/purge"])
+            let result = await ElevatedShell.run(["/usr/sbin/purge"])
             return (result.success, result.errorMessage)
         }.value
     }

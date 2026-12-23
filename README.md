@@ -9,9 +9,20 @@ Vedi il [CHANGELOG](CHANGELOG.md) per la cronologia delle versioni.
 Scarica `PuliziaMac.app.zip` dall'ultima [Release](https://github.com/m4nifest0-tech/MacCleaner/releases/latest),
 decomprimilo e sposta `PuliziaMac.app` in Applicazioni.
 
-L'app non è firmata con un account sviluppatore Apple: al primo avvio macOS potrebbe
-avvisare che non può verificarne l'origine. Basta fare clic destro sull'app → **Apri**,
-poi confermare nella finestra che compare.
+L'app non è firmata con un account sviluppatore Apple né notarizzata: al primo avvio
+macOS la blocca, avvisando che non può verificarne l'origine. Per autorizzarla, solo se
+l'hai scaricata dalla pagina delle Release qui sopra:
+
+- **macOS 15 Sequoia e successivi**
+  1. Apri PuliziaMac una volta e chiudi l'avviso senza spostarla nel Cestino.
+  2. Vai in Impostazioni di Sistema → **Privacy e Sicurezza** e scorri fino a **Sicurezza**.
+  3. Fai clic su **Apri comunque**, poi conferma e inserisci la password. Il pulsante
+     resta disponibile per circa un'ora dal tentativo di apertura.
+- **macOS 14 Sonoma**: clic destro sull'app → **Apri**, poi conferma. Da macOS 15 questa
+  scorciatoia [non funziona più](https://developer.apple.com/news/?id=saqachfa).
+
+Serve solo la prima volta. La procedura è descritta anche da
+[Apple](https://support.apple.com/en-us/102445).
 
 ## Funzionalità
 
@@ -37,7 +48,9 @@ poi confermare nella finestra che compare.
    dal Mac App Store) possono smettere di funzionare e richiedere la reinstallazione —
    per questo le app Mac App Store sono sempre escluse dall'operazione.
 6. **File duplicati** — cerca file con contenuto identico (hash SHA256) in cartelle a
-   scelta.
+   scelta. Gli hardlink allo stesso file non sono considerati duplicati, e i cloni APFS
+   (es. creati con "Duplica" nel Finder) sono segnalati, perché eliminarne uno solo non
+   libera spazio.
 7. **File di grandi dimensioni** — trova i file più pesanti in una o più cartelle a
    scelta, con soglia minima selezionabile (100MB–5GB).
 8. **Esplora Disco** — navigazione del disco cartella per cartella (come

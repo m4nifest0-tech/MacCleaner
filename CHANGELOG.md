@@ -5,7 +5,18 @@ segue [Keep a Changelog](https://keepachangelog.com/it/1.0.0/).
 
 ## [Non rilasciato]
 
+### Aggiunte
+- **Interrompi** — le scansioni di File Duplicati ed Esplora Disco si possono interrompere, e si fermano da sole quando si cambia cartella o sezione.
+
+### Modificate
+- **File Duplicati più veloce** — i file della stessa dimensione vengono confrontati prima sui primi 64 KB e letti per intero solo se questi coincidono.
+- **Scansioni più leggere** — duplicati, Esplora Disco, app, cache e allegati Mail analizzano pochi elementi alla volta e con priorità più bassa, per non rallentare l'interfaccia.
+
 ### Corrette
+- **Hardlink e cloni APFS nei duplicati** — più hardlink allo stesso file risultavano copie da eliminare, gonfiando lo spazio recuperabile. Ora contano come un file solo; i cloni APFS restano in elenco, segnalati, ma non sono più contati come spazio recuperabile.
+- **File duplicato di sé stesso** — scegliendo una cartella e una sua sottocartella, ogni file in comune risultava duplicato. Anche i file con errori di lettura potevano risultare uguali tra loro: ora vengono ignorati.
+- **Blocchi con i comandi esterni** — un comando con molto output (es. un aggiornamento Homebrew) poteva restare bloccato per sempre. I comandi di sola lettura ora hanno anche un tempo massimo.
+- **Esplora Disco** — cambiando cartella durante un'analisi, potevano comparire le voci della cartella precedente.
 - **Dimensioni dei pacchetti** — il calcolo delle dimensioni delle cartelle ignorava il contenuto dei pacchetti (`.app`, `.xcarchive`, `.photoslibrary`…), che risultavano di 0 byte: cache, Cestino, Archivi Xcode e file residui apparivano più piccoli del reale.
 - **Svuota Cestino** — selezionando la voce "Cestino" in Pulizia Automatica o Cache e File Temporanei, `~/.Trash` veniva "spostato nel Cestino" (senza svuotarlo) ma contato comunque come spazio liberato. Ora il Cestino viene davvero svuotato (eliminazione permanente, con avviso nella conferma) e lo spazio liberato conta solo i byte effettivamente eliminati.
 
