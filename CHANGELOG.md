@@ -8,6 +8,9 @@ segue [Keep a Changelog](https://keepachangelog.com/it/1.0.0/).
 ### Corrette
 - **Dimensioni dei pacchetti** — il calcolo delle dimensioni delle cartelle ignorava il contenuto dei pacchetti (`.app`, `.xcarchive`, `.photoslibrary`…), che risultavano di 0 byte: cache, Cestino, Archivi Xcode e file residui apparivano più piccoli del reale.
 - **Svuota Cestino** — selezionando la voce "Cestino" in Pulizia Automatica o Cache e File Temporanei, `~/.Trash` veniva "spostato nel Cestino" (senza svuotarlo) ma contato comunque come spazio liberato. Ora il Cestino viene davvero svuotato (eliminazione permanente, con avviso nella conferma) e lo spazio liberato conta solo i byte effettivamente eliminati.
+- **Cache eliminate insieme al Cestino** — selezionando il Cestino insieme ad altre voci, queste venivano prima spostate nel Cestino e poi eliminate definitivamente con il resto. Ora il Cestino viene svuotato per primo e le altre voci restano recuperabili.
+- **Spazio liberato contato due volte** — ciò che PuliziaMac sposta nel Cestino è contato una sola volta, non di nuovo quando il Cestino viene svuotato dall'app.
+- **Errori e permessi del Cestino** — in Pulizia Automatica e Cache e File Temporanei gli elementi non eliminati e l'esito della cache DNS sparivano subito, azzerati dalla nuova scansione. Se manca Accesso completo al disco, ora il Cestino viene segnalato come non leggibile invece di non comparire.
 
 ## [1.6.0] - 2026-10-15
 

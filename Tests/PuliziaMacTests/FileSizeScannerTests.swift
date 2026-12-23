@@ -117,4 +117,75 @@ struct TrashServiceTests {
         #expect(result.freedBytes >= Int64(fixture.contentSize))
         #expect(result.freedBytes != 999)
     }
+
+    /// Registro isolato, per non toccare le preferenze reali.
+    private func makeLedger() -> TrashLedger {
+        TrashLedger(defaults: UserDefaults(suiteName: "TrashLedgerTests-\(UUID().uuidString)")!)
+    }
+
+    @Test func emptyTrashDoesNotCountTwiceItemsMovedByTheApp() throws {
+        let fixture = try makeTrash()
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+        let ledger = makeLedger()
+        let moved = fixture.trash.appendingPathComponent("Old.app")
+        ledger.record(trashedURL: moved, inode: try #require(TrashLedger.inode(of: moved)))
+
+        let result = TrashService.emptyTrash(at: fixture.trash, ledger: ledger)
+
+        #expect(result.failures.isEmpty)
+        #expect(result.freedBytes >= Int64(fixture.contentSize))
+        // Old.app (100 KB) era già contata; file.bin e deep.bin (70 KB) no.
+        #expect(result.alreadyCountedBytes >= 100_000)
+        #expect(result.newlyFreedBytes >= 70_000)
+        #expect(result.newlyFreedBytes == result.freedBytes - result.alreadyCountedBytes)
+    }
+
+    @Test func ledgerIgnoresADifferentFileWithTheSameName() throws {
+        let fixture = try makeTrash()
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+        let ledger = makeLedger()
+        let file = fixture.trash.appendingPathComponent("file.bin")
+        ledger.record(trashedURL: file, inode: try #require(TrashLedger.inode(of: file)) + 1)
+
+        #expect(!ledger.contains(file))
+        #expect(TrashService.emptyTrash(at: fixture.trash, ledger: ledger).alreadyCountedBytes == 0)
+    }
+
+    @Test func pruneForgetsDeletedItemsAndKeepsRemainingOnes() throws {
+        let fixture = try makeTrash()
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+        let ledger = makeLedger()
+        let file = fixture.trash.appendingPathComponent("file.bin")
+        let folder = fixture.trash.appendingPathComponent("folder")
+        for url in [file, folder] {
+            ledger.record(trashedURL: url, inode: try #require(TrashLedger.inode(of: url)))
+        }
+
+        ledger.prune(trash: fixture.trash, keeping: [folder])
+
+        #expect(!ledger.contains(file))
+        #expect(ledger.contains(folder))
+    }
+
+    @Test func cleanEmptiesTrashBeforeMovingOtherItems() throws {
+        let fm = FileManager.default
+        let fixture = try makeTrash()
+        defer { try? fm.removeItem(at: fixture.container) }
+        let cache = fixture.container.appendingPathComponent("cache.bin")
+        try Data(repeating: 4, count: 30_000).write(to: cache)
+        let destination = fixture.trash.appendingPathComponent("cache.bin")
+
+        let result = TrashService.clean([
+            CleanableItem(path: cache, category: .appCaches, sizeBytes: 30_000, isDirectory: false),
+            CleanableItem(path: fixture.trash, category: .trash, sizeBytes: 1, isDirectory: true)
+        ], ledger: makeLedger(), move: { paths, _ in
+            for path in paths { try? fm.moveItem(at: path, to: destination) }
+            return []
+        })
+
+        #expect(result.failures.isEmpty)
+        // Regressione: con l'ordine inverso la cache appena spostata veniva eliminata
+        // definitivamente insieme al resto del Cestino.
+        #expect(try fm.contentsOfDirectory(atPath: fixture.trash.path) == ["cache.bin"])
+    }
 }

@@ -34,7 +34,7 @@ struct CacheCleanerView: View {
     private var confirmTrashTitle: String {
         if includesTrash {
             return settings.language == .italian
-                ? "Spostare gli elementi nel Cestino ed ELIMINARE DEFINITIVAMENTE il contenuto del Cestino (\(selection.count) voci, \(selectedSize.formattedFileSize))?"
+                ? "Spostare gli elementi nel Cestino ed ELIMINARE DEFINITIVAMENTE il contenuto attuale del Cestino (\(selection.count) voci, \(selectedSize.formattedFileSize))?"
                 : "Move items to the Trash and PERMANENTLY DELETE the current Trash contents (\(selection.count) entries, \(selectedSize.formattedFileSize))?"
         }
         return settings.language == .italian
@@ -44,8 +44,8 @@ struct CacheCleanerView: View {
 
     private var failuresText: String {
         settings.language == .italian
-            ? "Non è stato possibile spostare \(lastFailures.count) elementi nel Cestino."
-            : "Couldn't move \(lastFailures.count) items to the Trash."
+            ? "Non è stato possibile spostare o eliminare \(lastFailures.count) elementi."
+            : "Couldn't move or delete \(lastFailures.count) items."
     }
 
     private var selectionSummary: String {
@@ -196,10 +196,11 @@ struct CacheCleanerView: View {
         isCleaning = true
         Task {
             let outcome = TrashService.clean(itemsToClean)
-            lastFailures = outcome.failures
-            stats.recordFreed(outcome.freedBytes)
+            stats.recordFreed(outcome.newlyFreedBytes)
             isCleaning = false
             await runScan()
+            // Dopo la scansione, che azzera gli errori precedenti.
+            lastFailures = outcome.failures
         }
     }
 }

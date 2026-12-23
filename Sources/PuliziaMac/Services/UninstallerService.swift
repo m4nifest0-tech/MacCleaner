@@ -72,6 +72,7 @@ enum UninstallerService {
             guard !permissionFailures.isEmpty else { return failures }
 
             let trashDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+            let inodes = permissionFailures.map { TrashLedger.inode(of: $0.path) }
             var scriptLines = ["mkdir -p \(ElevatedShell.shellQuoted(trashDir.path))"]
             for failure in permissionFailures {
                 let destination = trashDir.appendingPathComponent(failure.path.lastPathComponent)
@@ -87,6 +88,13 @@ enum UninstallerService {
 
             let result = ElevatedShell.run(scriptLines)
             if result.success {
+                // Lo spostamento via `mv` non passa da `TrashService`: lo registriamo qui,
+                // altrimenti lo svuotamento conterebbe di nuovo lo stesso spazio.
+                for (failure, inode) in zip(permissionFailures, inodes) {
+                    guard let inode else { continue }
+                    let destination = trashDir.appendingPathComponent(failure.path.lastPathComponent)
+                    TrashLedger.shared.record(trashedURL: destination, inode: inode)
+                }
                 // Tutti i percorsi bloccati per permessi sono stati spostati: restano
                 // solo gli eventuali fallimenti non legati a un problema di permessi.
                 return failures.filter { !UniversalAppThinner.isPermissionError($0.underlyingError) }

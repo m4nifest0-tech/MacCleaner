@@ -56,7 +56,11 @@ enum CacheScanner {
         // Cestino: dimensione complessiva come voce unica.
         let trash = home.appendingPathComponent(".Trash")
         if fm.fileExists(atPath: trash.path) {
-            if let size = try? FileSizeScanner.size(ofDirectory: trash), size > 0 {
+            // Senza Accesso completo al disco `~/.Trash` esiste ma non è leggibile, e
+            // l'enumeratore restituirebbe 0 byte: va segnalato, non trattato come vuoto.
+            if (try? fm.contentsOfDirectory(atPath: trash.path)) == nil {
+                result.permissionIssues.append(trash)
+            } else if let size = try? FileSizeScanner.size(ofDirectory: trash), size > 0 {
                 result.items.append(CleanableItem(path: trash, category: .trash, sizeBytes: size, isDirectory: true))
             }
         }
