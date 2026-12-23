@@ -22,7 +22,7 @@ struct MemoryInfo {
 
 enum MemoryInfoProvider {
     static func current() async -> MemoryInfo? {
-        guard let output = await run("/usr/bin/vm_stat", []) else { return nil }
+        guard let output = await ProcessRunner.successfulOutput("/usr/bin/vm_stat", [], timeout: 15) else { return nil }
         let totalBytes = SystemInfoProvider.current().memoryBytes
         return parse(output, totalMemoryBytes: totalBytes)
     }
@@ -67,29 +67,5 @@ enum MemoryInfoProvider {
             return Int64(digits)
         }
         return nil
-    }
-
-    private static func run(_ launchPath: String, _ arguments: [String]) async -> String? {
-        await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: launchPath)
-            process.arguments = arguments
-
-            let outPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = Pipe()
-
-            process.terminationHandler = { proc in
-                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let output = String(data: data, encoding: .utf8)
-                continuation.resume(returning: proc.terminationStatus == 0 ? (output ?? "") : nil)
-            }
-
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(returning: nil)
-            }
-        }
     }
 }

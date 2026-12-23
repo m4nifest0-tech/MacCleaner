@@ -9,21 +9,10 @@ enum ArchScanner {
     ]
 
     static func scan() async -> [AppBundleInfo] {
-        let appURLs = findAppBundles()
-        var results: [AppBundleInfo] = []
-
-        await withTaskGroup(of: AppBundleInfo?.self) { group in
-            for appURL in appURLs {
-                group.addTask {
-                    inspect(appBundle: appURL)
-                }
-            }
-            for await info in group {
-                if let info { results.append(info) }
-            }
-        }
-
-        return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let inspected = (try? await BoundedConcurrency.map(findAppBundles()) { appURL in
+            await inspect(appBundle: appURL)
+        }) ?? []
+        return inspected.compactMap { $0 }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     /// Trova tutte le cartelle .app di primo livello (e nelle sottocartelle immediate,
@@ -54,11 +43,11 @@ enum ArchScanner {
         return found
     }
 
-    private static func inspect(appBundle: URL) -> AppBundleInfo? {
+    private static func inspect(appBundle: URL) async -> AppBundleInfo? {
         guard let bundle = Bundle(url: appBundle) else { return nil }
         guard let executableURL = bundle.executableURL else { return nil }
 
-        let architectures = architectures(ofExecutable: executableURL)
+        let architectures = await architectures(ofExecutable: executableURL)
         guard !architectures.isEmpty else { return nil }
 
         let size = (try? FileSizeScanner.size(ofDirectory: appBundle)) ?? 0
@@ -72,11 +61,11 @@ enum ArchScanner {
         )
     }
 
-    static func architectures(ofExecutable url: URL) -> [String] {
-        if let output = run("/usr/bin/lipo", ["-info", url.path]), let archs = parseLipoOutput(output) {
+    static func architectures(ofExecutable url: URL) async -> [String] {
+        if let output = await run("/usr/bin/lipo", ["-info", url.path]), let archs = parseLipoOutput(output) {
             return archs
         }
-        if let output = run("/usr/bin/file", [url.path]), let archs = parseFileOutput(output) {
+        if let output = await run("/usr/bin/file", [url.path]), let archs = parseFileOutput(output) {
             return archs
         }
         return []
@@ -110,26 +99,9 @@ enum ArchScanner {
         return archs.isEmpty ? nil : Array(archs)
     }
 
-    private static func run(_ launchPath: String, _ arguments: [String]) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: launchPath)
-        process.arguments = arguments
-
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-
-        do {
-            try process.run()
-        } catch {
-            return nil
-        }
-        process.waitUntilExit()
-
-        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        let combined = String(data: outData, encoding: .utf8).map { $0 + (String(data: errData, encoding: .utf8) ?? "") }
-        return combined
+    /// stdout e stderr insieme, anche se il comando esce con un errore: decide il parser.
+    private static func run(_ launchPath: String, _ arguments: [String]) async -> String? {
+        guard let output = try? await ProcessRunner.run(launchPath, arguments, timeout: 30) else { return nil }
+        return output.stdout + output.stderr
     }
 }

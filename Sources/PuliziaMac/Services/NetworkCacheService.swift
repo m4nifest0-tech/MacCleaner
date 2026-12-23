@@ -6,7 +6,7 @@ import Foundation
 enum NetworkCacheService {
     static func flushDNSCache() async -> (success: Bool, errorMessage: String?) {
         await Task.detached(priority: .userInitiated) {
-            let result = ElevatedShell.run(["dscacheutil -flushcache", "killall -HUP mDNSResponder"])
+            let result = await ElevatedShell.run(["dscacheutil -flushcache", "killall -HUP mDNSResponder"])
             return (result.success, result.errorMessage)
         }.value
     }

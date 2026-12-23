@@ -85,7 +85,7 @@ enum UninstallerService {
                 scriptLines.append("mv -f \(quotedSource) \(quotedDestination)")
             }
 
-            let result = ElevatedShell.run(scriptLines)
+            let result = await ElevatedShell.run(scriptLines)
             if result.success {
                 // Tutti i percorsi bloccati per permessi sono stati spostati: restano
                 // solo gli eventuali fallimenti non legati a un problema di permessi.

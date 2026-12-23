@@ -26,6 +26,8 @@ enum FileSizeScanner {
     /// I pacchetti (`.app`, `.xcarchive`, `.photoslibrary`…) sono cartelle a tutti gli effetti
     /// e il loro contenuto occupa spazio reale: viene sempre conteggiato. Non si usa
     /// `.skipsPackageDescendants`, che li farebbe risultare di 0 byte.
+    ///
+    /// Se il task viene annullato lancia `CancellationError`.
     static func size(ofDirectory url: URL) throws -> Int64 {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
@@ -39,6 +41,7 @@ enum FileSizeScanner {
 
         var total: Int64 = 0
         for entry in enumerator {
+            try Task.checkCancellation()
             guard let fileURL = entry as? URL else { continue }
             guard let values = try? fileURL.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isDirectoryKey]) else {
                 continue

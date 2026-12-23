@@ -61,36 +61,32 @@ enum CacheScanner {
             }
         }
 
-        await withTaskGroup(of: Result<CleanableItem, FileSizeScanner.PermissionDenied>.self) { group in
-            for (path, category) in jobs {
-                group.addTask {
-                    var isDir: ObjCBool = false
-                    guard fm.fileExists(atPath: path.path, isDirectory: &isDir) else {
-                        return .failure(FileSizeScanner.PermissionDenied(path: path))
-                    }
-                    do {
-                        let size: Int64
-                        if isDir.boolValue {
-                            size = try FileSizeScanner.size(ofDirectory: path)
-                        } else {
-                            size = try FileSizeScanner.size(ofFile: path)
-                        }
-                        return .success(CleanableItem(path: path, category: category, sizeBytes: size, isDirectory: isDir.boolValue))
-                    } catch {
-                        return .failure(FileSizeScanner.PermissionDenied(path: path))
-                    }
-                }
+        let outcomes = (try? await BoundedConcurrency.map(jobs) { path, category -> Result<CleanableItem, FileSizeScanner.PermissionDenied> in
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: path.path, isDirectory: &isDir) else {
+                return .failure(FileSizeScanner.PermissionDenied(path: path))
             }
-
-            for await outcome in group {
-                switch outcome {
-                case .success(let item) where item.sizeBytes > 0:
-                    result.items.append(item)
-                case .success:
-                    break
-                case .failure(let denied):
-                    result.permissionIssues.append(denied.path)
+            do {
+                let size: Int64
+                if isDir.boolValue {
+                    size = try FileSizeScanner.size(ofDirectory: path)
+                } else {
+                    size = try FileSizeScanner.size(ofFile: path)
                 }
+                return .success(CleanableItem(path: path, category: category, sizeBytes: size, isDirectory: isDir.boolValue))
+            } catch {
+                return .failure(FileSizeScanner.PermissionDenied(path: path))
+            }
+        }) ?? []
+
+        for outcome in outcomes {
+            switch outcome {
+            case .success(let item) where item.sizeBytes > 0:
+                result.items.append(item)
+            case .success:
+                break
+            case .failure(let denied):
+                result.permissionIssues.append(denied.path)
             }
         }
 

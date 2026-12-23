@@ -241,7 +241,7 @@ struct SystemDataView: View {
         isRebuildingSpotlight = true
         spotlightMessage = nil
         Task {
-            let result = SystemDataScanner.rebuildSpotlightIndex()
+            let result = await SystemDataScanner.rebuildSpotlightIndex()
             spotlightMessage = result.success ? settings.t("systemdata.spotlight_rebuild_started") : result.errorMessage
             isRebuildingSpotlight = false
         }

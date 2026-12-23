@@ -5,17 +5,16 @@ import Foundation
 /// privileges`). Usato per le poche operazioni che richiedono root: disattivare
 /// LaunchAgents di sistema, svuotare la cache DNS.
 ///
-/// Nota: `UniversalAppThinner` ha una propria copia di questo meccanismo (script più
-/// lungo e gestione d'errore specifica per il gate TCC "Gestione app") e non lo
-/// riusa, per non rischiare regressioni su un percorso già verificato end-to-end.
+/// Nota: `UniversalAppThinner` prepara da sé il proprio script (più lungo, con gestione
+/// d'errore specifica per il gate TCC "Gestione app") e riusa solo `runAppleScript`.
 enum ElevatedShell {
     struct Result {
         let success: Bool
         let errorMessage: String?
     }
 
-    static func run(_ scriptLines: [String]) -> Result {
-        let (exitCode, stderr) = runRaw(scriptLines)
+    static func run(_ scriptLines: [String]) async -> Result {
+        let (exitCode, stderr) = await runRaw(scriptLines)
         if exitCode == 0 { return Result(success: true, errorMessage: nil) }
         if stderr.contains("User canceled") || stderr.contains("-128") {
             return Result(success: false, errorMessage: Localization.string("svc.elevation_cancelled", language: AppLanguage.current))
@@ -23,7 +22,7 @@ enum ElevatedShell {
         return Result(success: false, errorMessage: Localization.string("svc.elevation_failed", language: AppLanguage.current))
     }
 
-    static func runRaw(_ scriptLines: [String]) -> (exitCode: Int32, stderr: String) {
+    static func runRaw(_ scriptLines: [String]) async -> (exitCode: Int32, stderr: String) {
         let scriptFile = FileManager.default.temporaryDirectory.appendingPathComponent("puliziamac_elevated_\(UUID().uuidString).sh")
         do {
             try (["set -e"] + scriptLines).joined(separator: "\n").write(to: scriptFile, atomically: true, encoding: .utf8)
@@ -35,7 +34,18 @@ enum ElevatedShell {
 
         let shellCommand = "/bin/bash " + shellQuoted(scriptFile.path)
         let appleScriptSource = "do shell script \(appleScriptQuoted(shellCommand)) with administrator privileges"
-        return runProcessCapturingError("/usr/bin/osascript", ["-e", appleScriptSource])
+        return await runAppleScript(appleScriptSource)
+    }
+
+    /// Senza timeout, perché la richiesta di password può restare aperta a lungo, e non
+    /// annullabile, perché lo script potrebbe essere già a metà delle sue modifiche.
+    static func runAppleScript(_ source: String) async -> (exitCode: Int32, stderr: String) {
+        do {
+            let output = try await ProcessRunner.run("/usr/bin/osascript", ["-e", source], timeout: nil, cancellable: false)
+            return (output.exitCode, output.stderr)
+        } catch {
+            return (-1, error.localizedDescription)
+        }
     }
 
     static func shellQuoted(_ path: String) -> String {
@@ -44,22 +54,5 @@ enum ElevatedShell {
 
     static func appleScriptQuoted(_ s: String) -> String {
         "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-    }
-
-    private static func runProcessCapturingError(_ launchPath: String, _ arguments: [String]) -> (Int32, String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: launchPath)
-        process.arguments = arguments
-        process.standardOutput = Pipe()
-        let errPipe = Pipe()
-        process.standardError = errPipe
-        do {
-            try process.run()
-        } catch {
-            return (-1, error.localizedDescription)
-        }
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: errData, encoding: .utf8) ?? "")
     }
 }

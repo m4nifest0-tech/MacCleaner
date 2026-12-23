@@ -4,7 +4,8 @@ import Foundation
 /// per navigare il disco un livello alla volta (come DaisyDisk/OmniDiskSweeper) invece
 /// di affidarsi solo alle categorie fisse degli altri scanner.
 enum DiskExplorerService {
-    static func listEntries(in directory: URL) async -> [DiskExplorerEntry] {
+    /// Lancia un errore solo se il task viene annullato.
+    static func listEntries(in directory: URL) async throws -> [DiskExplorerEntry] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(
             at: directory,
@@ -12,26 +13,17 @@ enum DiskExplorerService {
             options: [.skipsHiddenFiles]
         ) else { return [] }
 
-        var results: [DiskExplorerEntry] = []
-        await withTaskGroup(of: DiskExplorerEntry?.self) { group in
-            for item in items {
-                group.addTask {
-                    var isDir: ObjCBool = false
-                    guard fm.fileExists(atPath: item.path, isDirectory: &isDir) else { return nil }
-                    let size: Int64
-                    if isDir.boolValue {
-                        size = (try? FileSizeScanner.size(ofDirectory: item)) ?? 0
-                    } else {
-                        size = (try? FileSizeScanner.size(ofFile: item)) ?? 0
-                    }
-                    return DiskExplorerEntry(path: item, sizeBytes: size, isDirectory: isDir.boolValue)
-                }
+        let entries = try await BoundedConcurrency.map(items) { item -> DiskExplorerEntry? in
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: item.path, isDirectory: &isDir) else { return nil }
+            let size: Int64
+            if isDir.boolValue {
+                size = (try? FileSizeScanner.size(ofDirectory: item)) ?? 0
+            } else {
+                size = (try? FileSizeScanner.size(ofFile: item)) ?? 0
             }
-            for await entry in group {
-                if let entry { results.append(entry) }
-            }
+            return DiskExplorerEntry(path: item, sizeBytes: size, isDirectory: isDir.boolValue)
         }
-
-        return results.sorted { $0.sizeBytes > $1.sizeBytes }
+        return entries.compactMap { $0 }.sorted { $0.sizeBytes > $1.sizeBytes }
     }
 }

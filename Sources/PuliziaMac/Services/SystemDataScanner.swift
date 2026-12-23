@@ -42,14 +42,14 @@ enum SystemDataScanner {
     /// amministratore per gli snapshot dell'utente corrente (a differenza di altre
     /// operazioni root-only dell'app, come lo svuotamento della cache DNS).
     static func deleteSnapshot(_ snapshot: APFSSnapshot) async -> Bool {
-        await run("/usr/bin/tmutil", ["deletelocalsnapshots", snapshot.id]) != nil
+        await ProcessRunner.successfulOutput("/usr/bin/tmutil", ["deletelocalsnapshots", snapshot.id], timeout: nil, cancellable: false) != nil
     }
 
     /// A differenza delle altre cache, l'indice di Spotlight non si "elimina": si
     /// ricostruisce (`mdutil -E`), l'unico modo supportato per svuotarlo e farlo
     /// rigenerare. Richiede privilegi di amministratore sul volume di sistema.
-    static func rebuildSpotlightIndex() -> ElevatedShell.Result {
-        ElevatedShell.run(["/usr/bin/mdutil -E /"])
+    static func rebuildSpotlightIndex() async -> ElevatedShell.Result {
+        await ElevatedShell.run(["/usr/bin/mdutil -E /"])
     }
 
     private static var quickLookCacheURL: URL {
@@ -104,31 +104,7 @@ enum SystemDataScanner {
     }
 
     private static func listSnapshots() async -> [APFSSnapshot] {
-        guard let output = await run("/usr/bin/tmutil", ["listlocalsnapshots", "/"]) else { return [] }
+        guard let output = await ProcessRunner.successfulOutput("/usr/bin/tmutil", ["listlocalsnapshots", "/"], timeout: 30) else { return [] }
         return parseSnapshotList(output)
-    }
-
-    private static func run(_ launchPath: String, _ arguments: [String]) async -> String? {
-        await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: launchPath)
-            process.arguments = arguments
-
-            let outPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = Pipe()
-
-            process.terminationHandler = { proc in
-                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let output = String(data: data, encoding: .utf8)
-                continuation.resume(returning: proc.terminationStatus == 0 ? (output ?? "") : nil)
-            }
-
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(returning: nil)
-            }
-        }
     }
 }
