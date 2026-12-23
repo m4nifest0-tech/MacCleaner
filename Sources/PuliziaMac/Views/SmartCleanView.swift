@@ -41,8 +41,8 @@ struct SmartCleanView: View {
     private var confirmTitle: String {
         if includesTrash {
             return settings.language == .italian
-                ? "Pulire \(selection.count) elementi (\(selectedSize.formattedFileSize)) ed ELIMINARE DEFINITIVAMENTE il contenuto del Cestino?"
-                : "Clean \(selection.count) items (\(selectedSize.formattedFileSize)) and PERMANENTLY DELETE the Trash contents?"
+                ? "Pulire \(selection.count) elementi (\(selectedSize.formattedFileSize)) ed ELIMINARE DEFINITIVAMENTE il contenuto attuale del Cestino?"
+                : "Clean \(selection.count) items (\(selectedSize.formattedFileSize)) and PERMANENTLY DELETE the current Trash contents?"
         }
         let filesPart = settings.language == .italian
             ? "\(selection.count) elementi (\(selectedSize.formattedFileSize))"
@@ -62,8 +62,8 @@ struct SmartCleanView: View {
 
     private var failuresText: String {
         settings.language == .italian
-            ? "Non è stato possibile spostare \(lastFailures.count) elementi nel Cestino."
-            : "Couldn't move \(lastFailures.count) items to the Trash."
+            ? "Non è stato possibile spostare o eliminare \(lastFailures.count) elementi."
+            : "Couldn't move or delete \(lastFailures.count) items."
     }
 
     var body: some View {
@@ -244,19 +244,24 @@ struct SmartCleanView: View {
         let itemsToClean = scanResult.items.filter { selection.contains($0.id) }
         isCleaning = true
         Task {
+            var failures: [TrashService.Failure] = []
+            var dnsMessage: String?
             if !itemsToClean.isEmpty {
                 let outcome = TrashService.clean(itemsToClean)
-                lastFailures = outcome.failures
-                stats.recordFreed(outcome.freedBytes)
+                failures = outcome.failures
+                stats.recordFreed(outcome.newlyFreedBytes)
             }
 
             if flushDNS {
                 let result = await NetworkCacheService.flushDNSCache()
-                dnsResultMessage = result.success ? settings.t("smartclean.dns_success") : result.errorMessage
+                dnsMessage = result.success ? settings.t("smartclean.dns_success") : result.errorMessage
             }
 
             isCleaning = false
             await runScan()
+            // Dopo la scansione, che azzera gli esiti precedenti.
+            lastFailures = failures
+            dnsResultMessage = dnsMessage
         }
     }
 }
